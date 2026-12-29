@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 650" role="img" aria-labelledby="title desc">
+  <title id="title">Casual sneaker placeholder</title>
+  <desc id="desc">A clean illustration of a low-top casual sneaker on a warm neutral background.</desc>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#f5f0e8"/><stop offset="1" stop-color="#e8dfd1"/></linearGradient>
+    <linearGradient id="upper" x2="0" y2="1"><stop stop-color="#fffefa"/><stop offset="1" stop-color="#ded6c9"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="13"/></filter>
+  </defs>
+  <rect width="900" height="650" fill="url(#bg)"/>
+  <ellipse cx="452" cy="477" rx="302" ry="42" fill="#766b5d" opacity=".18" filter="url(#shadow)"/>
+  <path d="M132 390c50-8 93-28 131-63l83-77c24-22 55-27 83-16l101 41c29 12 57 30 78 53l70 76c26 28 50 38 91 44 28 5 53 21 61 45 8 23-8 43-34 47-90 13-202 19-341 17-122-2-244-15-321-36-37-10-56-35-52-65 5-32 23-54 50-66z" fill="url(#upper)" stroke="#8c8173" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M135 427c84 24 205 37 335 38 137 1 267-8 357-25" fill="none" stroke="#b9ad9e" stroke-width="9"/>
+  <path d="M251 374l117-111 91 38-69 98z" fill="#d7cbbb" stroke="#9b8e7d" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M370 271l42-39c14-13 33-15 54-7l83 34-67 85z" fill="#f8f5ef" stroke="#9b8e7d" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M402 286l93 32M389 304l91 32M375 322l90 32" stroke="#85796a" stroke-width="7" stroke-linecap="round"/>
+  <path d="M538 304c30 14 55 34 78 59l40 43-139-2-45-54z" fill="#c9bdad" stroke="#9b8e7d" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M164 390c29-5 59-16 85-32l53 54-140 9z" fill="#d8ccbc" stroke="#9b8e7d" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="280" cy="365" r="8" fill="#8c8173"/><circle cx="301" cy="385" r="8" fill="#8c8173"/>
+  <text x="450" y="565" text-anchor="middle" fill="#796f62" font-family="Arial,sans-serif" font-size="22" letter-spacing="5">FM LUXE · CASUAL FOOTWEAR</text>
+</svg>

@@ -1,0 +1,54 @@
+.policy-page{max-width:1510px;padding-top:clamp(42px,5vw,72px);padding-bottom:95px}
+.policy-heading{max-width:950px;margin:0 auto 34px;text-align:center}
+.policy-heading .eyebrow{display:none}
+.policy-heading h1{margin:0;font:400 clamp(38px,4.3vw,56px)/1.12 var(--serif);letter-spacing:-.8px}
+.policy-heading>p{margin:14px auto 0;color:#68635c;font-size:15px;line-height:1.55}
+.policy-tabs{display:flex;justify-content:center;align-items:center;gap:11px;margin:0 auto 38px;padding:0 0 1px}
+.policy-tabs a{display:inline-flex;min-height:42px;align-items:center;justify-content:center;padding:0 18px;border:1px solid rgba(202,188,167,.68);border-radius:999px;background:rgba(255,255,255,.38);font-size:13px;white-space:nowrap;transition:background .18s,color .18s,border-color .18s}
+.policy-tabs a:hover,.policy-tabs a:focus-visible{border-color:var(--ink);background:var(--ink);color:#fff}
+.policy-tabs a.selected{border-color:var(--ink);background:var(--ink);color:#fff}
+.policy-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(360px,.95fr);align-items:start;gap:24px}
+.policy-main-column{display:grid;gap:17px;min-width:0}
+.policy-card,.policy-contact-card{scroll-margin-top:28px;border:1px solid rgba(222,209,191,.82);border-radius:16px;background:linear-gradient(140deg,rgba(255,255,255,.76),rgba(255,255,255,.49));box-shadow:0 8px 22px rgba(65,48,29,.055),inset 0 1px rgba(255,255,255,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.policy-card{padding:23px 25px}
+.policy-card h2,.policy-contact-card>h2{margin:0;color:var(--ink);font:400 24px/1.2 var(--serif);letter-spacing:-.2px}
+.policy-subtitle{margin:5px 0 17px;color:#6a655e;font-size:13px;line-height:1.45}
+.grade-table-wrap{overflow:hidden;border:1px solid rgba(222,209,191,.9);border-radius:11px}
+.policy-grade-table{width:100%;border-collapse:collapse}
+.policy-grade-table tr+tr{border-top:1px solid rgba(222,209,191,.83)}
+.policy-grade-table th,.policy-grade-table td{padding:11px 13px;text-align:left;font-size:12px;line-height:1.45;vertical-align:middle}
+.policy-grade-table th{width:265px;font-weight:600;white-space:nowrap}
+.policy-grade-table th span{font-weight:500}
+.policy-grade-table td{color:#3f3c37}
+.policy-copy-card{padding-top:20px;padding-bottom:20px}
+.policy-copy-card .policy-subtitle{margin-bottom:12px}
+.policy-copy-card>p:last-child{margin:0;color:#393631;font-size:12px;line-height:1.65}
+.policy-list{display:grid;gap:8px;margin:0;padding-left:19px;color:#393631;font-size:12px;line-height:1.55}
+.policy-list li{padding-left:1px;scroll-margin-top:25px}
+.policy-list b{font-weight:650}
+.policy-contact-card{position:sticky;top:20px;padding:24px}
+.policy-contact-card>h2{margin-bottom:24px}
+.showroom-fact{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:13px;margin:0 0 19px}
+.showroom-fact>svg{width:22px;height:22px;stroke:var(--ink);stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.showroom-fact b{display:block;margin:1px 0 4px;font-size:13px;font-weight:600}
+.showroom-fact p{margin:0;color:#666159;font-size:12px;line-height:1.5}
+.showroom-contact-actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:22px 0 23px}
+.policy-whatsapp{min-height:43px;justify-content:center;gap:8px;padding:0 14px;border-radius:9px;font-size:11px;letter-spacing:0}
+.policy-whatsapp svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+.policy-email{font-size:11px;color:#34312d;overflow-wrap:anywhere}
+.policy-email:hover{text-decoration:underline;text-underline-offset:3px}
+.policy-inquiry{padding-top:19px;border-top:1px solid rgba(169,148,119,.3)}
+.policy-inquiry h3{margin:0 0 18px;color:#69645c;font-size:12px;font-weight:500;letter-spacing:.7px}
+.policy-inquiry form{display:grid;gap:14px}
+.policy-inquiry label{display:grid;gap:7px;min-width:0;font-size:12px;font-weight:500}
+.inquiry-two-fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.policy-inquiry input,.policy-inquiry textarea{width:100%;min-width:0;border:1px solid #dfd1bf;border-radius:9px;background:rgba(255,255,255,.55);color:var(--ink);font-size:12px;outline:none}
+.policy-inquiry input{height:43px;padding:0 12px}
+.policy-inquiry textarea{min-height:96px;resize:vertical;padding:11px 12px;line-height:1.5}
+.policy-inquiry input:focus,.policy-inquiry textarea:focus{border-color:#a28a6b;box-shadow:0 0 0 3px rgba(162,138,107,.12)}
+.policy-inquiry input::placeholder,.policy-inquiry textarea::placeholder{color:#878178}
+.policy-inquiry form>.button{width:100%;min-height:46px;justify-content:center;gap:9px;border-radius:9px;font-size:11px;letter-spacing:.6px}
+.inquiry-status{margin:0;color:#476349;font-size:11px;line-height:1.45}
+@media(max-width:1050px){.policy-layout{grid-template-columns:minmax(0,1.35fr) minmax(320px,.9fr);gap:17px}.policy-card{padding-left:20px;padding-right:20px}.policy-contact-card{padding:21px}.inquiry-two-fields{grid-template-columns:1fr}}
+@media(max-width:760px){.policy-page{padding-top:36px;padding-bottom:65px}.policy-heading{margin-bottom:25px}.policy-heading h1{font-size:39px}.policy-heading>p{font-size:13px}.policy-tabs{justify-content:flex-start;gap:7px;overflow-x:auto;margin:0 -18px 23px;padding:0 18px 5px;scrollbar-width:thin}.policy-tabs a{min-height:38px;padding:0 13px;font-size:11px}.policy-layout{grid-template-columns:1fr;gap:16px}.policy-main-column{gap:13px}.policy-card{padding:19px 17px;border-radius:14px}.policy-card h2,.policy-contact-card>h2{font-size:22px}.policy-subtitle{font-size:12px;margin-bottom:13px}.policy-grade-table th,.policy-grade-table td{padding:10px 9px;font-size:10px}.policy-grade-table th{width:42%;white-space:normal}.policy-contact-card{position:static;padding:20px 17px;border-radius:14px}.policy-contact-card>h2{margin-bottom:19px}.showroom-fact{gap:10px;margin-bottom:16px}.showroom-fact b{font-size:12px}.showroom-fact p{font-size:11px}.showroom-contact-actions{align-items:flex-start;flex-direction:column;gap:12px;margin:18px 0 19px}.policy-inquiry{padding-top:17px}.inquiry-two-fields{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){.policy-heading h1{font-size:34px}.policy-heading>p{font-size:12px}.policy-grade-table th,.policy-grade-table td{font-size:9px;padding:9px 7px}.policy-grade-table th{width:40%}.inquiry-two-fields{grid-template-columns:1fr}}

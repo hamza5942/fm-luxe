@@ -1,0 +1,12 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/cart/page": "/cart",
+  "/checkout/page": "/checkout",
+  "/info/page": "/info",
+  "/order/[orderNo]/page": "/order/[orderNo]",
+  "/page": "/",
+  "/product/[uid]/page": "/product/[uid]",
+  "/shop/page": "/shop",
+  "/size-guide/page": "/size-guide"
+}

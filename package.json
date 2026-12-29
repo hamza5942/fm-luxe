@@ -1,0 +1,33 @@
+{
+  "name": "fm-ims",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "desktop",
+    "frontend",
+    "backend",
+    "backend/packages/*",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "npm run dev:all",
+    "dev:demo": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && npm run build --workspace @fm-ims/desktop && cross-env FM_IMS_DEMO_AUTH=true npm run dev --workspace @fm-ims/desktop",
+    "dev:desktop": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && npm run dev --workspace @fm-ims/desktop",
+    "dev:api": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && npm run dev --workspace @fm-ims/api",
+    "dev:all": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && concurrently -k \"npm run dev --workspace @fm-ims/api\" \"wait-on http://127.0.0.1:4100/health && npm run dev --workspace @fm-ims/desktop\"",
+    "dev:frontend": "npm run dev --workspace @fm-luxe/frontend",
+    "dev:storefront": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && concurrently -k \"npm run dev --workspace @fm-ims/api\" \"wait-on http://127.0.0.1:4100/health && npm run dev --workspace @fm-luxe/frontend\"",
+    "build:frontend": "npm run build --workspace @fm-luxe/frontend",
+    "dev:backend": "npm run dev:api",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "@types/node": "^22.13.4"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

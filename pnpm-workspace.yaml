@@ -1,0 +1,6 @@
+packages:
+  - desktop
+  - frontend
+  - backend
+  - backend/packages/*
+  - shared
