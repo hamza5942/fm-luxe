@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS item_categories (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Older databases may already have this table without its name constraint.
+CREATE UNIQUE INDEX IF NOT EXISTS item_categories_name_uidx ON item_categories(name);
 INSERT INTO item_categories(name)
 SELECT DISTINCT category FROM inventory_items WHERE NULLIF(trim(category),'') IS NOT NULL
 ON CONFLICT(name) DO NOTHING;
