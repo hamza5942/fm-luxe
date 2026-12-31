@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import bcrypt from 'bcryptjs';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import cors from 'cors';
-import * as helmetModule from 'helmet';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -10,6 +10,8 @@ import { createPostgresPool, runPostgresMigrations } from '@fm-ims/db';
 import { CompleteSaleRequestSchema, ProductSchema, PurchaseRequestSchema, PurchaseReturnRequestSchema, SalesReturnRequestSchema, StockUpdateSchema, type InventoryCatalogItem, type PurchaseRecord, type PurchaseReturnRecord, type SalesReturnRecord, type StockStatus } from '@fm-ims/shared';
 
 type Role = 'ADMIN' | 'EMPLOYEE';
+const require = createRequire(import.meta.url);
+const helmetMiddleware = require('helmet') as () => RequestHandler;
 // Load this workspace's local environment file without requiring a separate loader.
 const envFile = new URL('../.env', import.meta.url);
 if (existsSync(envFile)) {
@@ -27,7 +29,7 @@ const sessions = new Map<string, SessionUser>();
 const pool = createPostgresPool();
 const port = Number(process.env.PORT || 4100);
 const app = express();
-app.use(helmetModule.default());
+app.use(helmetMiddleware());
 const allowedOrigins = (process.env.CORS_ORIGIN ?? '').split(',').map(value => value.trim()).filter(Boolean);
 app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin)) }));
 app.use(express.json({ limit: '1mb' }));
