@@ -225,12 +225,19 @@ app.get('/api/orders/:orderNo', async (req,res) => {
 });
 app.get('/api/admin/orders', authenticate, allow('ADMIN','EMPLOYEE'), async (_req,res) => {
   try {
-    const result = await pool.query(`SELECT o.order_no AS "orderNo",o.customer_name AS "customerName",o.phone,o.email,o.city,o.address,o.delivery_notes AS "deliveryNotes",o.payment_method AS "paymentMethod",o.payment_status AS "paymentStatus",o.subtotal_pkr::float AS "subtotalPkr",o.discount_pkr::float AS "discountPkr",o.total_pkr::float AS "totalPkr",o.status,o.tracking_note AS "trackingNote",o.created_at AS "createdAt",o.updated_at AS "updatedAt",COALESCE(json_agg(json_build_object('itemUid',oi.item_uid,'brand',oi.brand,'model',oi.model,'size',oi.size,'conditionGrade',oi.condition_grade,'pricePkr',oi.unit_price_pkr)) FILTER(WHERE oi.item_uid IS NOT NULL),'[]'::json) AS items FROM store_orders o LEFT JOIN store_order_items oi ON oi.order_id=o.id GROUP BY o.id ORDER BY o.created_at DESC`);
+    const result = await pool.query(`SELECT o.order_no AS "orderNo",o.customer_name AS "customerName",o.phone,o.email,o.city,o.address,o.delivery_notes AS "deliveryNotes",o.payment_method AS "paymentMethod",o.payment_status AS "paymentStatus",o.subtotal_pkr::float AS "subtotalPkr",o.discount_pkr::float AS "discountPkr",o.total_pkr::float AS "totalPkr",o.status,o.tracking_note AS "trackingNote",o.created_at AS "createdAt",o.updated_at AS "updatedAt",
+      COALESCE((SELECT json_agg(json_build_object('itemUid',oi.item_uid,'brand',oi.brand,'model',oi.model,'size',oi.size,'conditionGrade',oi.condition_grade,'pricePkr',oi.unit_price_pkr) ORDER BY oi.item_uid) FROM store_order_items oi WHERE oi.order_id=o.id),'[]'::json) AS items
+      FROM store_orders o ORDER BY o.created_at DESC`);
     return res.json(result.rows);
   } catch(error) { return sendFailure(res,error); }
 });
 app.get('/api/admin/orders/:orderNo', authenticate, allow('ADMIN','EMPLOYEE'), async (req,res) => {
-  try { const r=await pool.query(`SELECT o.order_no AS "orderNo",o.customer_name AS "customerName",o.phone,o.email,o.city,o.address,o.delivery_notes AS "deliveryNotes",o.payment_method AS "paymentMethod",o.payment_status AS "paymentStatus",o.subtotal_pkr::float AS "subtotalPkr",o.discount_pkr::float AS "discountPkr",o.total_pkr::float AS "totalPkr",o.status,o.tracking_note AS "trackingNote",o.created_at AS "createdAt",COALESCE(json_agg(json_build_object('itemUid',oi.item_uid,'brand',oi.brand,'model',oi.model,'size',oi.size,'conditionGrade',oi.condition_grade,'pricePkr',oi.unit_price_pkr) ORDER BY oi.item_uid) FILTER(WHERE oi.item_uid IS NOT NULL),'[]'::json) AS items FROM store_orders o LEFT JOIN store_order_items oi ON oi.order_id=o.id WHERE o.order_no=$1 GROUP BY o.id`,[String(req.params.orderNo)]);return r.rowCount?res.json(r.rows[0]):res.status(404).json({error:'ORDER_NOT_FOUND'});}catch(e){return sendFailure(res,e);}
+  try {
+    const r=await pool.query(`SELECT o.order_no AS "orderNo",o.customer_name AS "customerName",o.phone,o.email,o.city,o.address,o.delivery_notes AS "deliveryNotes",o.payment_method AS "paymentMethod",o.payment_status AS "paymentStatus",o.subtotal_pkr::float AS "subtotalPkr",o.discount_pkr::float AS "discountPkr",o.total_pkr::float AS "totalPkr",o.status,o.tracking_note AS "trackingNote",o.created_at AS "createdAt",
+      COALESCE((SELECT json_agg(json_build_object('itemUid',oi.item_uid,'brand',oi.brand,'model',oi.model,'size',oi.size,'conditionGrade',oi.condition_grade,'pricePkr',oi.unit_price_pkr) ORDER BY oi.item_uid) FROM store_order_items oi WHERE oi.order_id=o.id),'[]'::json) AS items
+      FROM store_orders o WHERE o.order_no=$1`,[String(req.params.orderNo)]);
+    return r.rowCount?res.json(r.rows[0]):res.status(404).json({error:'ORDER_NOT_FOUND'});
+  }catch(e){return sendFailure(res,e);}
 });
 app.patch('/api/admin/orders/:orderNo/status', authenticate, allow('ADMIN','EMPLOYEE'), async (req,res) => {
   const nextStatus = typeof req.body?.status === 'string' ? req.body.status.toUpperCase() : '';

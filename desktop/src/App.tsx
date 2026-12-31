@@ -6,6 +6,7 @@ import type {
   PurchaseRecord,
 } from "@fm-ims/shared";
 import { authService, type AuthSession } from "./authService";
+import OnlineOrdersPage from "./OnlineOrdersPage";
 import {
   Activity,
   Archive,
@@ -44,6 +45,7 @@ import {
 
 type Screen =
   | "Sale"
+  | "Online Orders"
   | "Items & Catalog"
   | "QR Label Studio"
   | "Purchases"
@@ -53,6 +55,7 @@ type Screen =
   | "Hardware & Settings";
 const nav: { label: Screen; icon: typeof ShoppingCart }[] = [
   { label: "Sale", icon: ShoppingCart },
+  { label: "Online Orders", icon: ShoppingBag },
   { label: "Items & Catalog", icon: Package },
   { label: "QR Label Studio", icon: QrCode },
   { label: "Purchases", icon: ShoppingBag },
@@ -122,7 +125,7 @@ export default function App() {
   const permittedNav =
     session?.role === "EMPLOYEE"
       ? nav.filter(
-          (item) => item.label === "Sale" || item.label === "Sales Returns",
+          (item) => item.label === "Sale" || item.label === "Online Orders" || item.label === "Sales Returns",
         )
       : nav;
   useEffect(() => {
@@ -264,6 +267,7 @@ export default function App() {
               onInventoryChanged={() => void refreshInventory()}
             />
           )}
+          {screen === "Online Orders" && <OnlineOrdersPage onAction={announce} />}
           {screen === "Items & Catalog" && (
             <div className="data-view">
               <Catalog
@@ -427,6 +431,7 @@ function Login({
 function PageIntro({ screen }: { screen: Screen }) {
   const descriptions: Record<Screen, string> = {
     Sale: "Scan a serialized footwear label to add an item to the sale.",
+    "Online Orders": "Review storefront orders, confirm payments, and update fulfillment status.",
     "Items & Catalog":
       "Manage unique footwear items, condition grades, serials, and bin locations.",
     "QR Label Studio":
@@ -1561,6 +1566,12 @@ function Purchases({
       const result = await window.fmIms.createPurchase({
         clientTxnId: crypto.randomUUID(),
         supplier,
+        supplierPhone: "",
+        sourceType: "WHOLESALE",
+        paymentMethod: "CASH",
+        paidAmountPkr: 0,
+        notes: "",
+        qcVerified: false,
         invoiceRef,
         arrivalDate: arrivalDate || null,
         freightCostPkr: Number(freightCost) || 0,
