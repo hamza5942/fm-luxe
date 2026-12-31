@@ -447,18 +447,18 @@ for (const route of adminModules) app.use(route, authenticate, allow('ADMIN'));
 app.get('/api/admin/purchases', authenticate, allow('ADMIN'), async (_req, res) => {
   try {
     const result = await pool.query(`SELECT p.purchase_no,p.created_at,p.supplier AS supplier_name,p.supplier_phone,p.source_type,p.payment_method,p.payment_status,p.notes,p.total_cost_pkr,p.paid_amount_pkr,GREATEST(p.total_cost_pkr-p.paid_amount_pkr,0) AS balance_due_pkr,p.qc_verified_by,
-      COALESCE(json_agg(json_build_object('uid',i.item_uid,'brand',i.brand,'model',i.model,'eur_size',i.size,'condition_grade',i.condition_grade,'cost_pkr',pi.unit_cost_pkr,'retail_price_pkr',i.price_pkr) ORDER BY i.item_uid) FILTER(WHERE i.item_uid IS NOT NULL),'[]'::json) AS items
-      FROM purchases p LEFT JOIN purchase_items pi ON pi.purchase_id=p.id LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid
-      GROUP BY p.id ORDER BY p.created_at DESC`);
+      COALESCE((SELECT json_agg(json_build_object('uid',i.item_uid,'brand',i.brand,'model',i.model,'eur_size',i.size,'condition_grade',i.condition_grade,'cost_pkr',pi.unit_cost_pkr,'retail_price_pkr',i.price_pkr) ORDER BY i.item_uid)
+        FROM purchase_items pi LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid WHERE pi.purchase_id=p.id),'[]'::json) AS items
+      FROM purchases p ORDER BY p.created_at DESC`);
     return res.json(result.rows);
   } catch (error) { return sendFailure(res, error); }
 });
 app.get('/api/admin/purchases/:purchaseNo', authenticate, allow('ADMIN'), async (req, res) => {
   try {
     const result = await pool.query(`SELECT p.purchase_no,p.created_at,p.supplier AS supplier_name,p.supplier_phone,p.source_type,p.payment_method,p.payment_status,p.notes,p.total_cost_pkr,p.paid_amount_pkr,GREATEST(p.total_cost_pkr-p.paid_amount_pkr,0) AS balance_due_pkr,p.qc_verified_by,
-      COALESCE(json_agg(json_build_object('uid',i.item_uid,'brand',i.brand,'model',i.model,'eur_size',i.size,'condition_grade',i.condition_grade,'cost_pkr',pi.unit_cost_pkr,'retail_price_pkr',i.price_pkr) ORDER BY i.item_uid) FILTER(WHERE i.item_uid IS NOT NULL),'[]'::json) AS items
-      FROM purchases p LEFT JOIN purchase_items pi ON pi.purchase_id=p.id LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid
-      WHERE p.purchase_no=$1 GROUP BY p.id`, [req.params.purchaseNo]);
+      COALESCE((SELECT json_agg(json_build_object('uid',i.item_uid,'brand',i.brand,'model',i.model,'eur_size',i.size,'condition_grade',i.condition_grade,'cost_pkr',pi.unit_cost_pkr,'retail_price_pkr',i.price_pkr) ORDER BY i.item_uid)
+        FROM purchase_items pi LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid WHERE pi.purchase_id=p.id),'[]'::json) AS items
+      FROM purchases p WHERE p.purchase_no=$1`, [req.params.purchaseNo]);
     if (!result.rowCount) return res.status(404).json({ error: 'PURCHASE_NOT_FOUND' });
     return res.json(result.rows[0]);
   } catch (error) { return sendFailure(res, error); }
