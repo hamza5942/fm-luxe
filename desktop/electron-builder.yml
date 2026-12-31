@@ -1,0 +1,33 @@
+appId: com.fmluxe.desktop
+productName: FM Luxe
+directories:
+  app: ..
+  output: release
+files:
+  - package.json
+  - desktop/dist/**/*
+  - desktop/dist-electron/**/*
+  - backend/packages/db/dist/**/*
+  - backend/packages/db/migrations/**/*
+  - shared/dist/**/*
+  - node_modules/**/*
+  - '!node_modules/electron-builder/**/*'
+  - '!node_modules/typescript/**/*'
+  - '!node_modules/vite/**/*'
+  - '!node_modules/@types/**/*'
+  - '!node_modules/.cache/**/*'
+asar: true
+npmRebuild: false
+electronVersion: 33.4.11
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FM Luxe
+artifactName: FM-Luxe-Setup-${version}-${arch}.${ext}
+extraMetadata:
+  main: desktop/dist-electron/main.js
+  dependencies:
+    '@fm-ims/db': 0.1.0
+    '@fm-ims/shared': 0.1.0

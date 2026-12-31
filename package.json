@@ -9,6 +9,7 @@
   "workspaces": [
     "desktop",
     "frontend",
+    "software",
     "backend",
     "backend/packages/*",
     "shared"
@@ -22,6 +23,8 @@
     "dev:frontend": "npm run dev --workspace @fm-luxe/frontend",
     "dev:storefront": "npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db && concurrently -k \"npm run dev --workspace @fm-ims/api\" \"wait-on http://127.0.0.1:4100/health && npm run dev --workspace @fm-luxe/frontend\"",
     "build:frontend": "npm run build --workspace @fm-luxe/frontend",
+    "dev:software": "npm run dev --workspace @fm-luxe/software",
+    "build:software": "npm run build --workspace @fm-luxe/software",
     "dev:backend": "npm run dev:api",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
@@ -34,6 +37,8 @@
     "electron@33.4.11": true
   },
   "dependencies": {
+    "@fm-ims/db": "*",
+    "@fm-ims/shared": "*",
     "@neon/config": "^1.20.1",
     "@neon/env": "^2.2.2"
   }

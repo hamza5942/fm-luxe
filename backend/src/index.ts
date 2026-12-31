@@ -512,9 +512,9 @@ const createPurchase: import('express').RequestHandler = async (req, res) => {
           landedCost, item.pricePkr, item.pricePkr, item.binLocation || null]);
       await client.query('INSERT INTO purchase_items (purchase_id,item_uid,unit_cost_pkr) VALUES ($1,$2,$3)',
         [purchaseId, item.itemUid, landedCost]);
-      await client.query(`INSERT INTO stock_movements (client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
-        VALUES ($1,'PURCHASE_IN',$2,1,1,$3,$4::jsonb,$5)`,
-        [randomUUID(), item.itemUid, purchase.invoiceRef, JSON.stringify({ purchaseId, supplier: purchase.supplier }), user.email]);
+      await client.query(`INSERT INTO stock_movements (id,client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
+        VALUES ($1,$2,'PURCHASE_IN',$3,1,1,$4,$5::jsonb,$6)`,
+        [randomUUID(), randomUUID(), item.itemUid, purchase.invoiceRef, JSON.stringify({ purchaseId, supplier: purchase.supplier }), user.email]);
     }
     await client.query('COMMIT');
     for (const item of purchase.items) publishStock(item.itemUid, 'IN_STOCK');
@@ -576,9 +576,9 @@ app.post('/api/purchase-returns', authenticate, allow('ADMIN'), async (req, res)
         VALUES ($1,$2,$3,$4)`, [returnId, item.itemUid, item.debitValuePkr, item.reason]);
       await client.query("UPDATE inventory_items SET status='RETURNED',updated_at=now() WHERE item_uid=$1", [item.itemUid]);
       await client.query(`INSERT INTO stock_movements
-        (client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
-        VALUES ($1,'PURCHASE_RETURN',$2,-1,-1,$3,$4::jsonb,$5)`,
-        [randomUUID(), item.itemUid, purchaseReturn.debitNoteRef ?? returnId,
+        (id,client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
+        VALUES ($1,$2,'PURCHASE_RETURN',$3,-1,-1,$4,$5::jsonb,$6)`,
+        [randomUUID(), randomUUID(), item.itemUid, purchaseReturn.debitNoteRef ?? returnId,
           JSON.stringify({ purchaseReturnId: returnId, reason: item.reason }), user.email]);
     }
     await client.query('COMMIT');
@@ -646,15 +646,15 @@ app.post('/api/sales', authenticate, allow('ADMIN', 'EMPLOYEE'), async (req, res
       balanceDuePkr: sale.paymentMethod === 'CREDIT' ? totalPkr : 0,
       createdAt, lines,
     };
-    const inserted = await client.query(`INSERT INTO sales (client_txn_id,receipt_number,payment_method,subtotal_pkr,discount_percent,discount_pkr,coupon_code,total_pkr,customer_name,customer_phone,created_by,cash_received_pkr,change_due_pkr,metadata)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb) RETURNING id`, [sale.client_txn_id,receipt.receiptNumber,sale.paymentMethod,subtotalPkr,sale.discountPercent,discountPkr,receipt.couponCode,totalPkr,receipt.customerName,receipt.customerPhone,user.id,sale.cashReceivedPkr,sale.changeDuePkr,JSON.stringify(receipt)]);
+    const inserted = await client.query(`INSERT INTO sales (id,client_txn_id,receipt_number,payment_method,subtotal_pkr,discount_percent,discount_pkr,coupon_code,total_pkr,customer_name,customer_phone,created_by,cash_received_pkr,change_due_pkr,metadata)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb) RETURNING id`, [randomUUID(),sale.client_txn_id,receipt.receiptNumber,sale.paymentMethod,subtotalPkr,sale.discountPercent,discountPkr,receipt.couponCode,totalPkr,receipt.customerName,receipt.customerPhone,user.id,sale.cashReceivedPkr,sale.changeDuePkr,JSON.stringify(receipt)]);
     const saleId = inserted.rows[0].id as string;
     for (const line of expanded) {
-      await client.query('INSERT INTO sale_items (sale_id,item_uid,item_name,size,quantity,unit_price_pkr) VALUES ($1,$2,$3,$4,1,$5)', [saleId,line.itemUid,line.name,line.size,line.unitPricePkr]);
+      await client.query('INSERT INTO sale_items (id,sale_id,item_uid,item_name,size,quantity,unit_price_pkr) VALUES ($1,$2,$3,$4,$5,1,$6)', [randomUUID(),saleId,line.itemUid,line.name,line.size,line.unitPricePkr]);
       await client.query("UPDATE inventory_items SET status='SOLD', updated_at=now() WHERE item_uid=$1", [line.itemUid]);
     }
-    await client.query(`INSERT INTO stock_movements (client_txn_id,movement_type,quantity_delta,delta,reference_id,payload,created_by)
-      VALUES ($1,'SALE_OUT',$2,$2,$3,$4::jsonb,$5)`, [sale.client_txn_id,-expanded.length,receipt.receiptNumber,JSON.stringify({ item_uids: expanded.map(line => line.itemUid), receipt }),user.id]);
+    await client.query(`INSERT INTO stock_movements (id,client_txn_id,movement_type,quantity_delta,delta,reference_id,payload,created_by)
+      VALUES ($1,$2,'SALE_OUT',$3,$3,$4,$5::jsonb,$6)`, [randomUUID(),sale.client_txn_id,-expanded.length,receipt.receiptNumber,JSON.stringify({ item_uids: expanded.map(line => line.itemUid), receipt }),user.id]);
     await client.query('INSERT INTO sync_mutations (id,kind,payload,created_at,synced_at) VALUES ($1,$2,$3::jsonb,$4,now()) ON CONFLICT (id) DO NOTHING', [sale.client_txn_id,'SALE_OUT',JSON.stringify({ movement_type:'SALE_OUT', receipt }),createdAt]);
     await client.query('COMMIT');
     for (const line of expanded) publishStock(line.itemUid, 'SOLD');
@@ -714,7 +714,7 @@ app.post('/api/admin/sales-returns/online', authenticate, allow('ADMIN','EMPLOYE
     if(!found.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'ONLINE_ORDER_ITEM_NOT_FOUND'});}if(!['DISPATCHED','COMPLETED'].includes(found.rows[0].status)||found.rows[0].item_status!=='SOLD'){await client.query('ROLLBACK');return res.status(409).json({error:'ONLINE_ITEM_NOT_RETURNABLE',message:'This online order item is not dispatched or completed and sold.'});}
     const inserted=await client.query(`INSERT INTO online_sales_returns(client_txn_id,order_no,item_uid,resolution,amount_pkr,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,created_at`,[body.clientTxnId,orderNo,body.itemUid,body.resolution,body.amountPkr,body.reason,(req as AuthRequest).user!.id]);
     await client.query("UPDATE inventory_items SET status='IN_STOCK',updated_at=now() WHERE item_uid=$1",[body.itemUid]);
-    await client.query(`INSERT INTO stock_movements(client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by) VALUES($1,'SALES_RETURN_IN',$2,1,1,$3,$4::jsonb,$5)`,[randomUUID(),body.itemUid,orderNo,JSON.stringify({onlineOrderNo:orderNo,returnId:inserted.rows[0].id,reason:body.reason}), (req as AuthRequest).user!.email]);
+    await client.query(`INSERT INTO stock_movements(id,client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by) VALUES($1,$2,'SALES_RETURN_IN',$3,1,1,$4,$5::jsonb,$6)`,[randomUUID(),randomUUID(),body.itemUid,orderNo,JSON.stringify({onlineOrderNo:orderNo,returnId:inserted.rows[0].id,reason:body.reason}), (req as AuthRequest).user!.email]);
     const count=await client.query(`SELECT count(*)::int AS total,(SELECT count(*)::int FROM online_sales_returns WHERE order_no=$1) AS returned FROM store_order_items WHERE order_id=$2`,[orderNo,found.rows[0].id]);let orderUpdate;
     if(count.rows[0].total===count.rows[0].returned)orderUpdate=await client.query("UPDATE store_orders SET status='RETURNED',updated_at=now() WHERE id=$1 RETURNING order_no,status,updated_at",[found.rows[0].id]);
     await client.query('COMMIT');publishStock(body.itemUid,'IN_STOCK');if(orderUpdate?.rowCount)publishStoreEvent({type:'order:updated',order_no:orderNo,orderNo,status:'RETURNED',updated_at:orderUpdate.rows[0].updated_at,updatedAt:orderUpdate.rows[0].updated_at});
@@ -741,8 +741,8 @@ app.post('/api/sales-returns', authenticate, allow('ADMIN','EMPLOYEE'), async (r
     const result = await client.query(`INSERT INTO sales_returns (client_txn_id,sale_id,item_uid,resolution,amount_pkr,reason,created_by)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [body.clientTxnId,found.rows[0].sale_id,body.itemUid,body.resolution,body.amountPkr,body.reason,user.id]);
     await client.query("UPDATE inventory_items SET status='IN_STOCK',updated_at=now() WHERE item_uid=$1", [body.itemUid]);
-    await client.query(`INSERT INTO stock_movements (client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
-      VALUES ($1,'SALE_RETURN',$2,1,1,$3,$4::jsonb,$5)`, [randomUUID(),body.itemUid,body.clientTxnId,JSON.stringify(result.rows[0]),user.id]);
+    await client.query(`INSERT INTO stock_movements (id,client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
+      VALUES ($1,$2,'SALE_RETURN',$3,1,1,$4,$5::jsonb,$6)`, [randomUUID(),randomUUID(),body.itemUid,body.clientTxnId,JSON.stringify(result.rows[0]),user.id]);
     await client.query('COMMIT');
     publishStock(body.itemUid, 'IN_STOCK');
     return res.status(201).json({ returnId: result.rows[0].id, receiptNumber: result.rows[0].sale_id, itemUid: body.itemUid, resolution: body.resolution, amountPkr: body.amountPkr });

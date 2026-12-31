@@ -2,6 +2,14 @@ node_modules/
 .npm-cache/
 dist/
 out/
+**/.next/
+**/dist-electron/
+**/out/
+**/release/
+**/coverage/
+**/.turbo/
+**/.vercel/
+*.tsbuildinfo
 .env
 .env.*
 !.env.example

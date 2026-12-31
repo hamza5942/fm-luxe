@@ -1,0 +1,88 @@
+'use client';
+
+import type {
+  InventoryCatalogItem, OnlineOrderSummary, OnlineOrderStatus, PurchaseRecord,
+  PurchaseRequest, PurchaseReturnRecord, PurchaseReturnRequest, PurchaseVoucher,
+  SaleReceiptMetadata, SalesReturnRecord, SalesReturnRequest, CompleteSaleRequest,
+} from '@fm-ims/shared';
+
+const defaultApiUrl = process.env.NODE_ENV === 'development'
+  ? 'http://127.0.0.1:4100'
+  : 'https://fm-luxe-backend.vercel.app';
+const API = (process.env.NEXT_PUBLIC_API_URL || defaultApiUrl).replace(/\/$/, '');
+const TOKEN = 'fm-ims-web-token';
+type WebSession = { token: string; email: string; role: 'ADMIN' | 'EMPLOYEE'; issuedAt: string };
+type Hardware = { labelPrinter: string; receiptPrinter: string; purchasePrinter: string; receiptWidthMm: 58 | 80; scanThresholdMs: number };
+const defaultHardware: Hardware = { labelPrinter: '', receiptPrinter: '', purchasePrinter: '', receiptWidthMm: 80, scanThresholdMs: 50 };
+const getToken = () => typeof window === 'undefined' ? '' : localStorage.getItem(TOKEN) || '';
+
+async function api<T>(route: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  const token = getToken();
+  if (authenticated && token) headers.set('authorization', `Bearer ${token}`);
+  let response: Response;
+  try { response = await fetch(`${API}${route}`, { ...init, headers, cache: 'no-store' }); }
+  catch { throw new Error(`Cannot reach FM Luxe API at ${API}. Check the API deployment and CORS settings.`); }
+  if (response.status === 204) return null as T;
+  const result = await response.json().catch(() => null) as (T & { error?: string; message?: string }) | null;
+  if (!response.ok) {
+    if (response.status === 401) localStorage.removeItem(TOKEN);
+    throw new Error(result?.message || result?.error || `FM Luxe API request failed (${response.status}).`);
+  }
+  return result as T;
+}
+const json = (method: string, value?: unknown): RequestInit => ({ method, ...(value === undefined ? {} : { body: JSON.stringify(value) }) });
+function print(title: string, content: string, page = '@page{size:auto;margin:8mm}') {
+  const popup = window.open('', '_blank', 'width=900,height=720');
+  if (!popup) return { accepted: true, mode: 'preview', warning: 'Allow pop-ups to open the print preview.' };
+  popup.opener = null;
+  popup.document.write(`<!doctype html><html><head><title>${title}</title><style>body{font:14px Arial,sans-serif;color:#222;padding:24px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media print{body{padding:0}}${page}</style></head><body>${content}</body></html>`);
+  popup.document.close(); popup.focus(); popup.onafterprint = () => popup.close();
+  window.setTimeout(() => popup.print(), 250);
+  return { accepted: true, mode: 'preview' };
+}
+function hardware(): Hardware {
+  try { return { ...defaultHardware, ...JSON.parse(localStorage.getItem('fm-ims-web-hardware') || '{}') }; }
+  catch { return defaultHardware; }
+}
+
+export function installAdminBridge() {
+  if (typeof window === 'undefined' || window.fmIms) return;
+  window.fmIms = {
+    apiBaseUrl: async () => API,
+    focusScan: async () => { window.dispatchEvent(new Event('fm:scan-focus')); return true; },
+    printLabels: async ({ items, profile }) => print('FM Luxe QR labels', `<h1>FM LUXE · QR inventory labels</h1><p>${profile}</p><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px">${items.map(x => `<article style="border:1px solid #aaa;padding:14px"><b>${x.brand} ${x.model}</b><p>EUR ${x.size} · ${x.conditionGrade}</p><strong>PKR ${x.pricePkr.toLocaleString('en-PK')}</strong><p>UID ${x.itemUid}</p></article>`).join('')}</div>`),
+    printReceipt: async receipt => print('FM Luxe receipt', '<h1>FM LUXE</h1>' + ('kind' in receipt
+      ? `<p>Online order #${receipt.order.orderNo}</p><table>${receipt.order.items.map(x => `<tr><td>${x.brand} ${x.model} · EUR ${x.size}</td><td>PKR ${x.pricePkr.toLocaleString('en-PK')}</td></tr>`).join('')}</table><h2>Total PKR ${receipt.order.totalPkr.toLocaleString('en-PK')}</h2>`
+      : `<p>Receipt ${receipt.receiptNumber}</p><table>${receipt.lines.map(x => `<tr><td>${x.name} · ${x.itemUid}</td><td>${x.quantity} × PKR ${x.unitPricePkr.toLocaleString('en-PK')}</td></tr>`).join('')}</table><h2>Total PKR ${receipt.totalPkr.toLocaleString('en-PK')}</h2>`)),
+    listPrinters: async () => [],
+    getHardwareSettings: async () => hardware(),
+    saveHardwareSettings: async value => { const next = { ...hardware(), ...value }; localStorage.setItem('fm-ims-web-hardware', JSON.stringify(next)); return next; },
+    testPrint: async kind => print(`FM Luxe ${kind} print test`, `<h1>FM LUXE</h1><p>${kind} print preview</p>`),
+    syncQueue: async () => ({ synced: 0, pending: 0, conflicts: [] }),
+    listInventory: async () => api<InventoryCatalogItem[]>('/api/inventory'),
+    adminRequest: async <T,>(route: string, method = 'GET', body?: unknown) => api<T>(route, json(method, body)),
+    lookupInventory: async uid => api<InventoryCatalogItem>(`/api/inventory/${encodeURIComponent(uid)}`),
+    listOnlineOrders: async () => api<OnlineOrderSummary[]>('/api/admin/orders'),
+    updateOnlineOrder: async (orderNo: string, value: { status?: OnlineOrderStatus; action?: 'CONFIRM_PAYMENT'; trackingNote?: string }) => api<{ orderNo: string; status?: OnlineOrderStatus; paymentStatus?: string }>(`/api/admin/orders/${encodeURIComponent(orderNo)}/status`, json('PATCH', value)),
+    openCustomerWhatsApp: async (phone, message) => { const digits = phone.replace(/\D/g, ''); if (!/^92\d{10}$/.test(digits)) throw new Error('This order does not have a valid Pakistani WhatsApp number.'); window.open(`https://wa.me/${digits}?text=${encodeURIComponent(message.slice(0, 4000))}`, '_blank', 'noopener,noreferrer'); return { opened: true }; },
+    listPurchases: async () => api<PurchaseRecord[]>('/api/purchases'),
+    listPurchaseVouchers: async () => api<PurchaseVoucher[]>('/api/admin/purchases'),
+    getPurchaseVoucher: async no => api<PurchaseVoucher>(`/api/admin/purchases/${encodeURIComponent(no)}`),
+    printPurchaseVoucher: async (no, format = 'A4') => { const v = await api<PurchaseVoucher>(`/api/admin/purchases/${encodeURIComponent(no)}`); return print(`Purchase voucher ${no}`, `<h1>FM LUXE · PURCHASE VOUCHER</h1><p>${v.purchase_no} · ${v.created_at}</p><p>Supplier: ${v.supplier_name}</p><table><thead><tr><th>UID</th><th>Brand / model</th><th>Size</th><th>Cost</th></tr></thead><tbody>${v.items.map(x => `<tr><td>${x.uid}</td><td>${x.brand} ${x.model}</td><td>${x.eur_size}</td><td>PKR ${Number(x.cost_pkr).toLocaleString('en-PK')}</td></tr>`).join('')}</tbody></table><h2>Total PKR ${Number(v.total_cost_pkr).toLocaleString('en-PK')}</h2>`, format === '80MM' ? '@page{size:80mm auto;margin:4mm}' : '@page{size:A4;margin:12mm}'); },
+    exportPurchasePdf: async no => { await window.fmIms.printPurchaseVoucher(no, 'A4'); return { saved: true }; },
+    createPurchase: async value => api<{ purchaseId: string; itemCount: number; totalCostPkr: number }>('/api/purchases', json('POST', value)),
+    listPurchaseReturns: async () => api<PurchaseReturnRecord[]>('/api/purchase-returns'),
+    createPurchaseReturn: async value => api<{ returnId: string; itemCount: number; totalCreditPkr: number }>('/api/purchase-returns', json('POST', value)),
+    listSalesReturns: async () => api<SalesReturnRecord[]>('/api/sales-returns'),
+    listSalesReturnCandidates: async () => api<Array<{ source: 'COUNTER' | 'ONLINE'; itemUid: string; pricePkr: number; referenceNo: string; orderNo: string | null }>>('/api/admin/sales-returns/candidates'),
+    createOnlineSalesReturn: async value => api<{ returnId: string; amountPkr: number }>('/api/admin/sales-returns/online', json('POST', value)),
+    createSalesReturn: async value => api<{ returnId: string; amountPkr: number }>('/api/sales-returns', json('POST', value)),
+    completeSale: async (value: CompleteSaleRequest) => api<SaleReceiptMetadata>('/api/sales', json('POST', value)),
+    authLogin: async (email, password) => { const username = email.trim().toLowerCase(); const loginEmail = username === 'admin' ? 'admin@gmail.com' : username === 'test' ? 'test@gmail.com' : username; const v = await api<{ token: string; user: { email: string; role: 'ADMIN' | 'EMPLOYEE' } }>('/api/auth/login', json('POST', { email: loginEmail, password }), false); const s: WebSession = { token: v.token, email: v.user.email, role: v.user.role, issuedAt: new Date().toISOString() }; localStorage.setItem(TOKEN, s.token); localStorage.setItem('fm-ims-web-session', JSON.stringify(s)); return { email: s.email, role: s.role, issuedAt: s.issuedAt }; },
+    authLogout: async () => { try { await api('/api/auth/logout', json('POST')); } finally { localStorage.removeItem(TOKEN); localStorage.removeItem('fm-ims-web-session'); } },
+    authSession: async () => { const token = getToken(); if (!token) return null; const v = await api<{ user: { email: string; role: 'ADMIN' | 'EMPLOYEE' } }>('/api/auth/me'); return { email: v.user.email, role: v.user.role, issuedAt: new Date().toISOString() }; },
+    onScanFocus: callback => { window.addEventListener('fm:scan-focus', callback); return () => window.removeEventListener('fm:scan-focus', callback); },
+  };
+}

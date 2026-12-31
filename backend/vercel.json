@@ -1,5 +1,5 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd .. && npm install --include=dev",
-  "buildCommand": "cd .. && npm run build --workspace @fm-ims/shared && npm run build --workspace @fm-ims/db"
+    "$schema":  "https://openapi.vercel.sh/vercel.json",
+    "installCommand":  "cd .. \u0026\u0026 npm install --include=dev",
+    "buildCommand":  "cd .. \u0026\u0026 npm run build --workspace @fm-ims/shared \u0026\u0026 npm run build --workspace @fm-ims/db \u0026\u0026 npm run build --workspace @fm-ims/api"
 }
