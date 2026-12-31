@@ -32,7 +32,15 @@ const port = Number(process.env.PORT || 4100);
 const app = express();
 app.use(helmetMiddleware());
 const allowedOrigins = (process.env.CORS_ORIGIN ?? '').split(',').map(value => value.trim()).filter(Boolean);
-app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin)) }));
+const isVercelOrigin = (origin: string) => {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && url.hostname.endsWith('.vercel.app');
+  } catch {
+    return false;
+  }
+};
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin) || isVercelOrigin(origin) || /^https?:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin)) }));
 app.use(express.json({ limit: '1mb' }));
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'fm-ims-api', apiVersion: 'storefront-v1', port }));
 app.get('/api/public/catalog', async (req, res) => {
