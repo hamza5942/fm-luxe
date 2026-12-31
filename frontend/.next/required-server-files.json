@@ -100,7 +100,7 @@
         "transform": "lodash/{{member}}"
       }
     },
-    "outputFileTracingRoot": "D:\\Codex Solutions Websites\\fm ims",
+    "outputFileTracingRoot": "C:\\Users\\ALPHA TECH\\Documents\\GitHub\\fm-luxe",
     "cacheComponents": false,
     "cacheLife": {
       "default": {
@@ -293,11 +293,11 @@
     "bundlePagesRouterDependencies": false,
     "configFileName": "next.config.ts",
     "turbopack": {
-      "root": "D:\\Codex Solutions Websites\\fm ims"
+      "root": "C:\\Users\\ALPHA TECH\\Documents\\GitHub\\fm-luxe"
     },
     "distDirRoot": ".next"
   },
-  "appDir": "D:\\Codex Solutions Websites\\fm ims\\frontend",
+  "appDir": "C:\\Users\\ALPHA TECH\\Documents\\GitHub\\fm-luxe\\frontend",
   "relativeAppDir": "frontend",
   "files": [
     ".next\\routes-manifest.json",
