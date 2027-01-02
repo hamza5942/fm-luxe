@@ -34,8 +34,18 @@ export type InventoryCatalogItem = z.infer<typeof InventoryCatalogItemSchema>;
 
 export const PurchaseRequestSchema = z.object({
   clientTxnId: z.string().uuid(),
+  invoiceNo: z.string().trim().max(120).optional().default(''),
+  godown: z.string().trim().max(120).optional().default('Lahore Showroom'),
   supplier: z.string().trim().min(1).max(160),
   supplierPhone: z.string().trim().max(40).optional().default(''),
+  supplierInvoiceDate: z.string().date().nullable().optional().default(null),
+  supplierAmountPkr: z.number().int().nonnegative().optional().default(0),
+  grnNo: z.string().trim().max(120).optional().default(''),
+  ntn: z.string().trim().max(40).optional().default(''),
+  printBalance: z.boolean().optional().default(true),
+  discountPercent: z.number().min(0).max(100).optional().default(0),
+  flatDiscountPkr: z.number().int().nonnegative().optional().default(0),
+  miscPkr: z.number().int().nonnegative().optional().default(0),
   sourceType: z.enum(['WHOLESALE','CONSIGNMENT','LOCAL_PICKUP']).optional().default('WHOLESALE'),
   paymentMethod: z.enum(['CASH','BANK_TRANSFER','CREDIT']).optional().default('CASH'),
   paidAmountPkr: z.number().int().nonnegative().optional().default(0),
@@ -50,11 +60,33 @@ export const PurchaseRequestSchema = z.object({
     brand: z.string().trim().min(1).max(100), model: z.string().trim().min(1).max(160),
     size: z.string().trim().min(1).max(24), color: z.string().trim().min(1).max(60),
     conditionGrade: z.string().trim().min(1).max(40), unitCostPkr: z.number().int().nonnegative(),
-    pricePkr: z.number().int().nonnegative(), binLocation: z.string().trim().max(80).nullable()
+    pricePkr: z.number().int().nonnegative(), binLocation: z.string().trim().max(80).nullable(),
+    existingItem: z.boolean().optional().default(false), quantity: z.literal(1).optional().default(1),
+    discountPercent: z.number().min(0).max(100).optional().default(0),
+    discountPkr: z.number().int().nonnegative().optional().default(0),
+    alias: z.string().trim().max(160).optional().default(''),
+    category: z.string().trim().max(100).optional().default(''),
+    classSilhouette: z.string().trim().max(120).optional().default(''),
+    active: z.boolean().optional().default(true)
   })).min(1).max(200).refine(items => new Set(items.map(item => item.itemUid)).size === items.length, 'Item UIDs must be unique in a purchase')
 });
 export type PurchaseRequest = z.infer<typeof PurchaseRequestSchema>;
 export interface PurchaseRecord { purchaseId: string; supplier: string; invoiceRef: string; arrivalDate: string | null; itemUid: string; brand: string; model: string; size: string; conditionGrade: string; unitCostPkr: number; totalCostPkr: number; createdAt: string }
+export const ItemMasterRequestSchema = z.object({
+  itemUid: z.string().trim().regex(/^FM-LX-[A-Z0-9]{4}-[A-Z0-9]{3}$/i).optional().or(z.literal('')),
+  sku: z.string().trim().min(1).max(100), model: z.string().trim().min(1).max(160),
+  brand: z.string().trim().min(1).max(100), category: z.string().trim().min(1).max(100),
+  classSilhouette: z.string().trim().max(120).optional().default(''),
+  size: z.string().trim().min(1).max(24), color: z.string().trim().max(60).optional().default(''),
+  conditionGrade: z.enum(['A+ • Like New','A • Excellent','B • Very Good']),
+  unitCostPkr: z.number().int().nonnegative(), pricePkr: z.number().int().nonnegative(),
+  saleDiscountPercent: z.number().min(0).max(100).optional().default(0),
+  alias: z.string().trim().max(160).optional().default(''), supplier: z.string().trim().max(160).optional().default(''),
+  active: z.boolean().optional().default(true),
+  status: z.enum(['IN_STOCK','RESERVED','SOLD','RETURNED','DAMAGED','QUARANTINED']).optional().default('IN_STOCK'),
+  binLocation: z.string().trim().max(80).nullable().optional().default(null)
+});
+export type ItemMasterRequest = z.infer<typeof ItemMasterRequestSchema>;
 export interface PurchaseVoucher {
   purchase_no: string; created_at: string; supplier_name: string; supplier_phone: string | null; source_type: string;
   payment_method: string; payment_status: string; notes: string | null; total_cost_pkr: number; paid_amount_pkr: number;

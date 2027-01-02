@@ -8,10 +8,11 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createPostgresPool, runPostgresMigrations } from '@fm-ims/db';
-import { CompleteSaleRequestSchema, ProductSchema, PurchaseRequestSchema, PurchaseReturnRequestSchema, SalesReturnRequestSchema, StockUpdateSchema, type InventoryCatalogItem, type PurchaseRecord, type PurchaseReturnRecord, type SalesReturnRecord, type StockStatus } from '@fm-ims/shared';
+import { CompleteSaleRequestSchema, ItemMasterRequestSchema, ProductSchema, PurchaseRequestSchema, PurchaseReturnRequestSchema, SalesReturnRequestSchema, StockUpdateSchema, type InventoryCatalogItem, type PurchaseRecord, type PurchaseReturnRecord, type SalesReturnRecord, type StockStatus } from '@fm-ims/shared';
 
 type Role = 'ADMIN' | 'EMPLOYEE';
 const require = createRequire(import.meta.url);
+const QRCode = require('qrcode') as { toDataURL: (text: string, options?: Record<string, unknown>) => Promise<string>; toString: (text: string, options?: Record<string, unknown>) => Promise<string> };
 const helmetMiddleware = require('helmet') as () => RequestHandler;
 // Load this workspace's local environment file without requiring a separate loader.
 const envFile = new URL('../.env', import.meta.url);
@@ -339,9 +340,87 @@ app.patch('/api/inventory/:itemUid/status', authenticate, allow('ADMIN'), async 
 });
 
 // Admin operations share the same PostgreSQL pool and response conventions as sales.
-const inventorySelect = `item_uid AS "itemUid",sku,brand,model,size,color,condition_grade AS "conditionGrade",status,unit_cost_pkr AS "unitCostPkr",price_pkr AS "pricePkr",bin_location AS "binLocation",category,image_urls AS "imageUrls"`;
-const validUid = (uid: string) => /^FM-LX-\d{4}-\d{3}$/i.test(uid);
+const inventorySelect = `item_uid AS "itemUid",sku,brand,model,size,color,condition_grade AS "conditionGrade",status,unit_cost_pkr AS "unitCostPkr",price_pkr AS "pricePkr",bin_location AS "binLocation",category,image_urls AS "imageUrls",alias,class_silhouette AS "classSilhouette",supplier,active,sale_discount_percent AS "saleDiscountPercent",qr_payload AS "qrPayload",qr_verification_code AS "qrVerificationCode"`;
+const validUid = (uid: string) => /^FM-LX-[A-Z0-9]{4}-[A-Z0-9]{3}$/i.test(uid);
 const adminPage = (req: Request) => ({ limit: Math.min(200, Math.max(1, Number(req.query.limit) || 50)), offset: Math.max(0, Number(req.query.offset) || 0), search: typeof req.query.search === 'string' ? req.query.search.trim() : '' });
+type ItemQrRow = { itemUid: string; qrPayload: string | null; qrVerificationCode: string | null };
+async function ensureItemQr(item: ItemQrRow) {
+  let code = item.qrVerificationCode || randomUUID();
+  let payload = item.qrPayload;
+  if (!payload) {
+    const apiBase = (process.env.PUBLIC_API_URL || 'https://fm-luxe-backend.vercel.app').replace(/\/$/, '');
+    const verificationUrl = `${apiBase}/api/items/verify/${encodeURIComponent(item.itemUid)}?code=${encodeURIComponent(code)}`;
+    payload = JSON.stringify({ uid: item.itemUid, verificationUrl, code });
+    await pool.query('UPDATE inventory_items SET qr_verification_code=$2,qr_payload=$3 WHERE item_uid=$1 AND qr_payload IS NULL', [item.itemUid, code, payload]);
+    const saved = await pool.query('SELECT qr_payload AS "qrPayload",qr_verification_code AS "qrVerificationCode" FROM inventory_items WHERE item_uid=$1', [item.itemUid]);
+    payload = saved.rows[0]?.qrPayload || payload;
+    code = saved.rows[0]?.qrVerificationCode || code;
+  }
+  const finalPayload = payload || JSON.stringify({ uid: item.itemUid, code });
+  return { qrPayload: finalPayload, qrVerificationCode: code, qrDataUrl: await QRCode.toDataURL(finalPayload, { errorCorrectionLevel: 'H', margin: 1, width: 220 }), qrSvg: await QRCode.toString(finalPayload, { type: 'svg', errorCorrectionLevel: 'H', margin: 1 }) };
+}
+app.get('/api/items/verify/:uid', async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT item_uid AS "itemUid",brand,model,size,condition_grade AS "conditionGrade",status FROM inventory_items WHERE item_uid=$1 AND qr_verification_code=$2`, [req.params.uid, String(req.query.code || '')]);
+    return result.rowCount ? res.json({ verified: true, item: result.rows[0] }) : res.status(404).json({ verified: false, error: 'ITEM_VERIFICATION_FAILED' });
+  } catch (error) { return sendFailure(res, error); }
+});
+app.get('/api/items', authenticate, allow('ADMIN'), async (req, res) => {
+  try {
+    const { limit, offset, search } = adminPage(req);
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    const category = typeof req.query.category === 'string' ? req.query.category : '';
+    const result = await pool.query(`SELECT ${inventorySelect} FROM inventory_items WHERE ($1='' OR concat_ws(' ',item_uid,sku,brand,model,category,alias,supplier) ILIKE '%'||$1||'%') AND ($2='' OR status=$2) AND ($3='' OR category=$3) ORDER BY updated_at DESC LIMIT $4 OFFSET $5`, [search, status, category, limit, offset]);
+    const rows = await Promise.all(result.rows.map(async row => ({ ...row, ...(await ensureItemQr(row as ItemQrRow)) })));
+    return res.json(rows);
+  } catch (error) { return sendFailure(res, error); }
+});
+app.get('/api/items/:uid', authenticate, allow('ADMIN'), async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT ${inventorySelect} FROM inventory_items WHERE item_uid=$1`, [req.params.uid]);
+    if (!result.rowCount) return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+    const item = result.rows[0];
+    return res.json({ ...item, ...(await ensureItemQr(item as ItemQrRow)) });
+  } catch (error) { return sendFailure(res, error); }
+});
+app.post('/api/items', authenticate, allow('ADMIN'), async (req, res) => {
+  const parsed = ItemMasterRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_ITEM', details: parsed.error.flatten() });
+  const item = parsed.data;
+  const itemUid = item.itemUid || `FM-LX-${randomUUID().replaceAll('-', '').slice(0, 4).toUpperCase()}-${randomUUID().replaceAll('-', '').slice(0, 3).toUpperCase()}`;
+  const qrVerificationCode = randomUUID();
+  const apiBase = (process.env.PUBLIC_API_URL || 'https://fm-luxe-backend.vercel.app').replace(/\/$/, '');
+  const qrPayload = JSON.stringify({ uid: itemUid, verificationUrl: `${apiBase}/api/items/verify/${encodeURIComponent(itemUid)}?code=${encodeURIComponent(qrVerificationCode)}`, code: qrVerificationCode });
+  try {
+    await pool.query('INSERT INTO item_categories(name) VALUES($1) ON CONFLICT(name) DO NOTHING', [item.category]);
+    const result = await pool.query(`INSERT INTO inventory_items(item_uid,sku,brand,model,size,color,condition_grade,status,unit_cost_pkr,price_pkr,sale_price_pkr,bin_location,category,alias,class_silhouette,supplier,active,sale_discount_percent,qr_payload,qr_verification_code)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::integer,$10::numeric,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING ${inventorySelect}`,
+    [itemUid,item.sku,item.brand,item.model,item.size,item.color,item.conditionGrade,item.status,item.unitCostPkr,item.pricePkr,item.binLocation,item.category,item.alias,item.classSilhouette,item.supplier,item.active,item.saleDiscountPercent,qrPayload,qrVerificationCode]);
+    const qrDataUrl = await QRCode.toDataURL(qrPayload, { errorCorrectionLevel: 'H', margin: 1, width: 220 });
+    const qrSvg = await QRCode.toString(qrPayload, { type: 'svg', errorCorrectionLevel: 'H', margin: 1 });
+    if (item.status === 'IN_STOCK' || item.status === 'RESERVED' || item.status === 'SOLD') publishStock(itemUid, item.status);
+    return res.status(201).json({ ...result.rows[0], qrPayload, qrVerificationCode, qrDataUrl, qrSvg });
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') return res.status(409).json({ error: 'UID_EXISTS', message: 'This UID already exists. Choose another UID.' });
+    return sendFailure(res, error);
+  }
+});
+app.patch('/api/items/:uid', authenticate, allow('ADMIN'), async (req, res) => {
+  const fields: Record<string, string> = { sku:'sku',brand:'brand',model:'model',size:'size',color:'color',conditionGrade:'condition_grade',status:'status',unitCostPkr:'unit_cost_pkr',pricePkr:'price_pkr',binLocation:'bin_location',category:'category',alias:'alias',classSilhouette:'class_silhouette',supplier:'supplier',active:'active',saleDiscountPercent:'sale_discount_percent' };
+  const entries = Object.entries(req.body || {}).filter(([key]) => key in fields);
+  if (!entries.length) return res.status(400).json({ error: 'NO_FIELDS' });
+  try {
+    const category = entries.find(([key]) => key === 'category')?.[1];
+    if (typeof category === 'string' && category.trim()) await pool.query('INSERT INTO item_categories(name) VALUES($1) ON CONFLICT(name) DO NOTHING', [category.trim()]);
+    const values = [req.params.uid, ...entries.map(([,value]) => value)];
+    const set = entries.map(([key], index) => `${fields[key]}=$${index + 2}`).join(',');
+    const result = await pool.query(`UPDATE inventory_items SET ${set},updated_at=now() WHERE item_uid=$1 RETURNING ${inventorySelect}`, values);
+    if (!result.rowCount) return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+    const item = result.rows[0];
+    publishStock(item.itemUid, item.status);
+    return res.json({ ...item, ...(await ensureItemQr(item as ItemQrRow)) });
+  } catch (error) { return sendFailure(res, error); }
+});
 app.get('/api/admin/categories', authenticate, allow('ADMIN'), async (req,res) => {
   try { const {limit,offset,search}=adminPage(req); const r=await pool.query(`SELECT c.id,c.name,c.description,c.created_at AS "createdAt",c.updated_at AS "updatedAt",count(i.item_uid)::int AS "itemCount" FROM item_categories c LEFT JOIN inventory_items i ON i.category=c.name WHERE ($1='' OR c.name ILIKE '%'||$1||'%' OR c.description ILIKE '%'||$1||'%') GROUP BY c.id ORDER BY c.name LIMIT $2 OFFSET $3`,[search,limit,offset]); return res.json(r.rows); } catch(e){return sendFailure(res,e);}
 });
@@ -450,7 +529,7 @@ app.delete('/api/products/:id', authenticate, allow('ADMIN'), async (req, res) =
   catch (error) { return sendFailure(res, error); }
 });
 
-const adminModules = ['/api/purchases', '/api/purchase-returns', '/api/labels', '/api/ledger/audits', '/api/hardware/settings'];
+const adminModules = ['/api/purchases', '/api/purchase-history', '/api/purchase-returns', '/api/labels', '/api/ledger/audits', '/api/hardware/settings'];
 for (const route of adminModules) app.use(route, authenticate, allow('ADMIN'));
 
 app.get('/api/admin/purchases', authenticate, allow('ADMIN'), async (_req, res) => {
@@ -475,13 +554,31 @@ app.get('/api/admin/purchases/:purchaseNo', authenticate, allow('ADMIN'), async 
 
 app.get('/api/purchases', async (_req, res) => {
   try {
-    const result = await pool.query(`SELECT p.id AS "purchaseId", p.supplier, p.invoice_ref AS "invoiceRef",
-      p.arrival_date::text AS "arrivalDate", i.item_uid AS "itemUid", i.brand, i.model, i.size,
-      i.condition_grade AS "conditionGrade", pi.unit_cost_pkr AS "unitCostPkr",
-      p.total_cost_pkr AS "totalCostPkr", p.created_at AS "createdAt"
-      FROM purchases p JOIN purchase_items pi ON pi.purchase_id=p.id
-      JOIN inventory_items i ON i.item_uid=pi.item_uid
-      WHERE p.status='RECEIVED' ORDER BY p.created_at DESC, i.item_uid LIMIT 500`);
+    const search = typeof _req.query.search === 'string' ? _req.query.search.trim() : '';
+    const result = await pool.query(`SELECT p.id AS "purchaseId",p.purchase_no AS "purchaseNo",p.invoice_no AS "invoiceNo",p.status,p.posted,COALESCE(p.arrival_date::text,p.created_at::date::text) AS "date",p.print_counter AS "printCounter",p.godown,p.supplier AS "supplierName",p.supplier_phone AS "supplierPhone",p.invoice_ref AS "supplierInvoiceNo",p.supplier_invoice_date::text AS "supplierInvoiceDate",p.supplier_amount_pkr AS "supplierAmountPkr",p.grn_no AS "grnNo",p.ntn,p.notes AS remarks,p.print_balance AS "printBalance",p.discount_percent AS "discountPercent",p.flat_discount_pkr AS "flatDiscountPkr",p.misc_pkr AS "miscPkr",p.total_cost_pkr AS "totalPkr",
+      COALESCE(json_agg(json_build_object('itemUid',i.item_uid,'itemCode',i.sku,'itemName',i.model,'brand',i.brand,'size',i.size,'conditionGrade',i.condition_grade,'quantity',pi.quantity,'purchasePricePkr',COALESCE(NULLIF(pi.purchase_price_pkr,0),pi.unit_cost_pkr),'discountPercent',pi.discount_percent,'discountPkr',pi.discount_pkr,'lineTotalPkr',CASE WHEN pi.purchase_price_pkr=0 AND pi.line_total_pkr=0 THEN pi.unit_cost_pkr ELSE pi.line_total_pkr END,'color',i.color,'category',i.category,'alias',i.alias,'classSilhouette',i.class_silhouette,'pricePkr',i.price_pkr,'status',i.status) ORDER BY i.item_uid) FILTER (WHERE pi.id IS NOT NULL),'[]'::json) AS items
+      FROM purchases p LEFT JOIN purchase_items pi ON pi.purchase_id=p.id LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid
+      WHERE ($1='' OR concat_ws(' ',p.invoice_no,p.purchase_no,p.supplier,p.invoice_ref,p.grn_no,p.ntn) ILIKE '%'||$1||'%') GROUP BY p.id ORDER BY p.created_at DESC LIMIT 500`, [search]);
+    return res.json(result.rows);
+  } catch (error) { return sendFailure(res, error); }
+});
+app.get('/api/purchases/:invoiceNo', async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT p.id AS "purchaseId",p.purchase_no AS "purchaseNo",p.invoice_no AS "invoiceNo",p.status,p.posted,COALESCE(p.arrival_date::text,p.created_at::date::text) AS "date",p.print_counter AS "printCounter",p.godown,p.supplier AS "supplierName",p.supplier_phone AS "supplierPhone",p.invoice_ref AS "supplierInvoiceNo",p.supplier_invoice_date::text AS "supplierInvoiceDate",p.supplier_amount_pkr AS "supplierAmountPkr",p.grn_no AS "grnNo",p.ntn,p.notes AS remarks,p.print_balance AS "printBalance",p.discount_percent AS "discountPercent",p.flat_discount_pkr AS "flatDiscountPkr",p.misc_pkr AS "miscPkr",p.total_cost_pkr AS "totalPkr",
+      COALESCE(json_agg(json_build_object('itemUid',i.item_uid,'itemCode',i.sku,'itemName',i.model,'brand',i.brand,'size',i.size,'conditionGrade',i.condition_grade,'quantity',pi.quantity,'purchasePricePkr',COALESCE(NULLIF(pi.purchase_price_pkr,0),pi.unit_cost_pkr),'discountPercent',pi.discount_percent,'discountPkr',pi.discount_pkr,'lineTotalPkr',CASE WHEN pi.purchase_price_pkr=0 AND pi.line_total_pkr=0 THEN pi.unit_cost_pkr ELSE pi.line_total_pkr END,'color',i.color,'category',i.category,'alias',i.alias,'classSilhouette',i.class_silhouette,'pricePkr',i.price_pkr,'status',i.status) ORDER BY i.item_uid) FILTER (WHERE pi.id IS NOT NULL),'[]'::json) AS items
+      FROM purchases p LEFT JOIN purchase_items pi ON pi.purchase_id=p.id LEFT JOIN inventory_items i ON i.item_uid=pi.item_uid WHERE p.invoice_no=$1 OR p.purchase_no=$1 GROUP BY p.id`, [req.params.invoiceNo]);
+    return result.rowCount ? res.json(result.rows[0]) : res.status(404).json({ error: 'PURCHASE_NOT_FOUND' });
+  } catch (error) { return sendFailure(res, error); }
+});
+app.post('/api/purchases/:invoiceNo/print', authenticate, allow('ADMIN'), async (req, res) => {
+  try {
+    const result = await pool.query('UPDATE purchases SET print_counter=print_counter+1 WHERE invoice_no=$1 OR purchase_no=$1 RETURNING print_counter AS "printCounter"', [req.params.invoiceNo]);
+    return result.rowCount ? res.json(result.rows[0]) : res.status(404).json({ error: 'PURCHASE_NOT_FOUND' });
+  } catch (error) { return sendFailure(res, error); }
+});
+app.get('/api/purchase-history/legacy', async (_req, res) => {
+  try {
+    const result = await pool.query(`SELECT p.id AS "purchaseId",p.supplier,p.invoice_ref AS "invoiceRef",p.arrival_date::text AS "arrivalDate",i.item_uid AS "itemUid",i.brand,i.model,i.size,i.condition_grade AS "conditionGrade",pi.unit_cost_pkr AS "unitCostPkr",p.total_cost_pkr AS "totalCostPkr",p.created_at AS "createdAt" FROM purchases p JOIN purchase_items pi ON pi.purchase_id=p.id JOIN inventory_items i ON i.item_uid=pi.item_uid WHERE p.status='RECEIVED' ORDER BY p.created_at DESC,i.item_uid LIMIT 500`);
     return res.json(result.rows as PurchaseRecord[]);
   } catch (error) { return sendFailure(res, error); }
 });
@@ -494,40 +591,58 @@ const createPurchase: import('express').RequestHandler = async (req, res) => {
     const user = (req as AuthRequest).user!;
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [purchase.clientTxnId]);
-    const existing = await client.query('SELECT id,purchase_no,total_cost_pkr FROM purchases WHERE client_txn_id=$1', [purchase.clientTxnId]);
-    if (existing.rowCount) { await client.query('COMMIT'); return res.status(200).json({ purchaseId: existing.rows[0].id, purchaseNo: existing.rows[0].purchase_no, itemCount: purchase.items.length, totalCostPkr: existing.rows[0].total_cost_pkr }); }
-    const baseCost = purchase.items.reduce((sum, item) => sum + item.unitCostPkr, 0);
-    const totalCost = baseCost + purchase.freightCostPkr + purchase.cleaningCostPkr;
+    const existing = await client.query('SELECT id,purchase_no,invoice_no,total_cost_pkr FROM purchases WHERE client_txn_id=$1', [purchase.clientTxnId]);
+    if (existing.rowCount) { await client.query('COMMIT'); return res.status(200).json({ purchaseId: existing.rows[0].id, purchaseNo: existing.rows[0].purchase_no, invoiceNo: existing.rows[0].invoice_no, itemCount: purchase.items.length, totalCostPkr: existing.rows[0].total_cost_pkr }); }
+    const lineDiscounts = purchase.items.map(item => item.discountPkr || Math.round(item.unitCostPkr * item.discountPercent / 100));
+    const lineTotals = purchase.items.map((item, index) => Math.max(0, item.unitCostPkr - lineDiscounts[index]));
+    const lineSubtotal = lineTotals.reduce((sum, value) => sum + value, 0);
+    const flatDiscount = purchase.flatDiscountPkr;
+    const globalDiscount = Math.min(lineSubtotal, Math.round(lineSubtotal * purchase.discountPercent / 100) + flatDiscount);
+    const totalCost = Math.max(0, lineSubtotal - globalDiscount + purchase.miscPkr + purchase.freightCostPkr + purchase.cleaningCostPkr);
     if (purchase.paidAmountPkr > totalCost) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'PAID_AMOUNT_EXCEEDS_TOTAL' }); }
     const paymentStatus = purchase.paidAmountPkr >= totalCost ? 'PAID' : purchase.paidAmountPkr > 0 ? 'PARTIAL' : 'UNPAID';
+    const generated = await client.query("SELECT 'PUR-' || to_char(current_date,'YYYY') || '-' || lpad(nextval('purchase_no_seq')::text,4,'0') AS value");
+    const purchaseNo = generated.rows[0].value as string;
+    const invoiceNo = purchase.invoiceNo.trim() || purchaseNo;
     const created = await client.query(`INSERT INTO purchases
-      (purchase_no,client_txn_id,supplier,supplier_phone,source_type,invoice_ref,arrival_date,total_cost_pkr,freight_cost_pkr,cleaning_cost_pkr,payment_method,payment_status,paid_amount_pkr,notes,qc_verified_by,created_by)
-      VALUES ('PUR-' || to_char(current_date,'YYYY') || '-' || lpad(nextval('purchase_no_seq')::text,4,'0'),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-      RETURNING id,purchase_no`,
-      [purchase.clientTxnId, purchase.supplier, purchase.supplierPhone || null, purchase.sourceType, purchase.invoiceRef, purchase.arrivalDate, totalCost,
-        purchase.freightCostPkr, purchase.cleaningCostPkr, purchase.paymentMethod, paymentStatus, purchase.paidAmountPkr, purchase.notes || null, purchase.qcVerified ? user.email : null, user.email]);
+      (purchase_no,invoice_no,client_txn_id,supplier,supplier_phone,source_type,invoice_ref,arrival_date,total_cost_pkr,freight_cost_pkr,cleaning_cost_pkr,payment_method,payment_status,paid_amount_pkr,notes,qc_verified_by,created_by,godown,supplier_invoice_date,supplier_amount_pkr,grn_no,ntn,print_balance,discount_percent,flat_discount_pkr,misc_pkr,posted)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,TRUE) RETURNING id,purchase_no,invoice_no`,
+      [purchaseNo,invoiceNo,purchase.clientTxnId,purchase.supplier,purchase.supplierPhone||null,purchase.sourceType,purchase.invoiceRef,purchase.arrivalDate,totalCost,purchase.freightCostPkr,purchase.cleaningCostPkr,purchase.paymentMethod,paymentStatus,purchase.paidAmountPkr,purchase.notes||null,purchase.qcVerified?user.email:null,user.email,purchase.godown,purchase.supplierInvoiceDate,purchase.supplierAmountPkr,purchase.grnNo||null,purchase.ntn||null,purchase.printBalance,purchase.discountPercent,purchase.flatDiscountPkr,purchase.miscPkr]);
     const purchaseId = created.rows[0].id as string;
     const freightPerItem = Math.floor(purchase.freightCostPkr / purchase.items.length);
     const freightRemainder = purchase.freightCostPkr % purchase.items.length;
     const cleaningPerItem = Math.floor(purchase.cleaningCostPkr / purchase.items.length);
     const cleaningRemainder = purchase.cleaningCostPkr % purchase.items.length;
+    const miscPerItem = Math.floor(purchase.miscPkr / purchase.items.length);
+    const miscRemainder = purchase.miscPkr % purchase.items.length;
+    const globalDiscountPerItem = Math.floor(globalDiscount / purchase.items.length);
+    const globalDiscountRemainder = globalDiscount % purchase.items.length;
     for (const [index, item] of purchase.items.entries()) {
-      const landedCost = item.unitCostPkr + freightPerItem + (index < freightRemainder ? 1 : 0)
-        + cleaningPerItem + (index < cleaningRemainder ? 1 : 0);
-      await client.query(`INSERT INTO inventory_items
-        (item_uid,sku,brand,model,size,color,condition_grade,status,unit_cost_pkr,price_pkr,sale_price_pkr,bin_location)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'IN_STOCK',$8,$9,$10,$11)`,
-        [item.itemUid, item.sku, item.brand, item.model, item.size, item.color, item.conditionGrade,
-          landedCost, item.pricePkr, item.pricePkr, item.binLocation || null]);
-      await client.query('INSERT INTO purchase_items (purchase_id,item_uid,unit_cost_pkr) VALUES ($1,$2,$3)',
-        [purchaseId, item.itemUid, landedCost]);
+      const landedCost = Math.max(0,lineTotals[index]-globalDiscountPerItem-(index<globalDiscountRemainder?1:0)+miscPerItem+(index<miscRemainder?1:0)+freightPerItem+(index<freightRemainder?1:0)+cleaningPerItem+(index<cleaningRemainder?1:0));
+      const qrVerificationCode = randomUUID();
+      const apiBase = (process.env.PUBLIC_API_URL || 'https://fm-luxe-backend.vercel.app').replace(/\/$/, '');
+      const qrPayload = JSON.stringify({ uid:item.itemUid, verificationUrl:`${apiBase}/api/items/verify/${encodeURIComponent(item.itemUid)}?code=${encodeURIComponent(qrVerificationCode)}`, code:qrVerificationCode });
+      if (item.existingItem) {
+        const current = await client.query(`SELECT i.status,EXISTS(SELECT 1 FROM purchase_items pi WHERE pi.item_uid=i.item_uid) AS "alreadyPurchased" FROM inventory_items i WHERE i.item_uid=$1 FOR UPDATE`,[item.itemUid]);
+        if (!current.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'ITEM_NOT_FOUND',message:`Item ${item.itemUid} no longer exists.`}); }
+        if (current.rows[0].alreadyPurchased || ['SOLD','RESERVED'].includes(current.rows[0].status)) { await client.query('ROLLBACK'); return res.status(409).json({error:'ITEM_NOT_PURCHASABLE',message:`Item ${item.itemUid} is already purchased, reserved, or sold.`}); }
+        await client.query(`UPDATE inventory_items SET sku=$2,brand=$3,model=$4,size=$5,color=$6,condition_grade=$7,status='IN_STOCK',unit_cost_pkr=$8,price_pkr=$9::integer,sale_price_pkr=$9::numeric,bin_location=$10,category=NULLIF($11,''),alias=$12,class_silhouette=$13,supplier=$14,active=$15,qr_payload=COALESCE(qr_payload,$16),qr_verification_code=COALESCE(qr_verification_code,$17),updated_at=now() WHERE item_uid=$1`,[item.itemUid,item.sku,item.brand,item.model,item.size,item.color,item.conditionGrade,landedCost,item.pricePkr,item.binLocation||null,item.category,item.alias,item.classSilhouette,purchase.supplier,item.active,qrPayload,qrVerificationCode]);
+      } else {
+        await client.query(`INSERT INTO inventory_items
+          (item_uid,sku,brand,model,size,color,condition_grade,status,unit_cost_pkr,price_pkr,sale_price_pkr,bin_location,category,alias,class_silhouette,supplier,active,qr_payload,qr_verification_code)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,'IN_STOCK',$8,$9::integer,$9::numeric,$10,NULLIF($11,''),$12,$13,$14,$15,$16,$17)`,
+          [item.itemUid,item.sku,item.brand,item.model,item.size,item.color,item.conditionGrade,landedCost,item.pricePkr,item.binLocation||null,item.category,item.alias,item.classSilhouette,purchase.supplier,item.active,qrPayload,qrVerificationCode]);
+      }
+      const itemDiscount = lineDiscounts[index];
+      await client.query('INSERT INTO purchase_items (id,purchase_id,item_uid,unit_cost_pkr,purchase_price_pkr,quantity,discount_percent,discount_pkr,line_total_pkr) VALUES ($1,$2,$3,$4,$5,1,$6,$7,$8)',
+        [randomUUID(),purchaseId,item.itemUid,landedCost,item.unitCostPkr,item.discountPercent,itemDiscount,lineTotals[index]]);
       await client.query(`INSERT INTO stock_movements (id,client_txn_id,movement_type,item_uid,quantity_delta,delta,reference_id,payload,created_by)
         VALUES ($1,$2,'PURCHASE_IN',$3,1,1,$4,$5::jsonb,$6)`,
-        [randomUUID(), randomUUID(), item.itemUid, purchase.invoiceRef, JSON.stringify({ purchaseId, supplier: purchase.supplier }), user.email]);
+        [randomUUID(), randomUUID(), item.itemUid, invoiceNo, JSON.stringify({ purchaseId, invoiceNo, supplier: purchase.supplier }), user.email]);
     }
     await client.query('COMMIT');
     for (const item of purchase.items) publishStock(item.itemUid, 'IN_STOCK');
-    return res.status(201).json({ purchaseId, purchaseNo: created.rows[0].purchase_no, itemCount: purchase.items.length, totalCostPkr: totalCost });
+    return res.status(201).json({ purchaseId, purchaseNo: created.rows[0].purchase_no, invoiceNo:created.rows[0].invoice_no, itemCount: purchase.items.length, totalCostPkr: totalCost });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     const pgError = error as { code?: string; constraint?: string };

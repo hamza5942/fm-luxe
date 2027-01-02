@@ -23,7 +23,7 @@ export async function closePostgresPool(): Promise<void> {
 }
 
 export async function runPostgresMigrations(pool = createPostgresPool()): Promise<void> {
-  for (const filename of ['001_initial.sql', '002_core.sql', '003_stock_reserved.sql', '004_sale_cash.sql', '005_purchase_cost_breakdown.sql', '006_sales_metadata.sql', '007_stock_movement_quantity_delta.sql', '008_storefront.sql', '009_online_order_sync.sql', '010_inventory_inspection_notes.sql', '011_stock_ledger_inventory_fk.sql', '012_sale_item_unique.sql', '013_order_status_lifecycle.sql', '015_purchase_vouchers.sql', '016_admin_operations.sql', '017_restore_uuid_id_defaults.sql']) {
+  for (const filename of ['001_initial.sql', '002_core.sql', '003_stock_reserved.sql', '004_sale_cash.sql', '005_purchase_cost_breakdown.sql', '006_sales_metadata.sql', '007_stock_movement_quantity_delta.sql', '008_storefront.sql', '009_online_order_sync.sql', '010_inventory_inspection_notes.sql', '011_stock_ledger_inventory_fk.sql', '012_sale_item_unique.sql', '013_order_status_lifecycle.sql', '015_purchase_vouchers.sql', '016_admin_operations.sql', '017_restore_uuid_id_defaults.sql', '018_purchase_item_master_web.sql']) {
     const migrationUrl = new URL(`../migrations/${filename}`, import.meta.url);
     await pool.query(await readFile(fileURLToPath(migrationUrl), 'utf8'));
   }

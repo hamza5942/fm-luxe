@@ -1,5 +1,6 @@
 'use client';
 
+import QRCode from 'qrcode';
 import type {
   InventoryCatalogItem, OnlineOrderSummary, OnlineOrderStatus, PurchaseRecord,
   PurchaseRequest, PurchaseReturnRecord, PurchaseReturnRequest, PurchaseVoucher,
@@ -33,14 +34,23 @@ async function api<T>(route: string, init: RequestInit = {}, authenticated = tru
   return result as T;
 }
 const json = (method: string, value?: unknown): RequestInit => ({ method, ...(value === undefined ? {} : { body: JSON.stringify(value) }) });
-function print(title: string, content: string, page = '@page{size:auto;margin:8mm}') {
-  const popup = window.open('', '_blank', 'width=900,height=720');
-  if (!popup) return { accepted: true, mode: 'preview', warning: 'Allow pop-ups to open the print preview.' };
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+function openPrintPopup(width = 900, height = 720) {
+  const popup = window.open('', '_blank', `width=${width},height=${height}`);
+  if (!popup) return null;
   popup.opener = null;
-  popup.document.write(`<!doctype html><html><head><title>${title}</title><style>body{font:14px Arial,sans-serif;color:#222;padding:24px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media print{body{padding:0}}${page}</style></head><body>${content}</body></html>`);
+  return popup;
+}
+function writeAndPrint(popup: Window | null, title: string, content: string, page = '@page{size:auto;margin:8mm}', extraCss = '') {
+  if (!popup) return { accepted: true, mode: 'preview', warning: 'Allow pop-ups to open the print preview.' };
+  popup.document.open();
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px Arial,sans-serif;color:#222;padding:24px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media print{body{padding:0}}${page}${extraCss}</style></head><body>${content}</body></html>`);
   popup.document.close(); popup.focus(); popup.onafterprint = () => popup.close();
   window.setTimeout(() => popup.print(), 250);
   return { accepted: true, mode: 'preview' };
+}
+function print(title: string, content: string, page = '@page{size:auto;margin:8mm}') {
+  return writeAndPrint(openPrintPopup(), title, content, page);
 }
 function hardware(): Hardware {
   try { return { ...defaultHardware, ...JSON.parse(localStorage.getItem('fm-ims-web-hardware') || '{}') }; }
@@ -52,7 +62,19 @@ export function installAdminBridge() {
   window.fmIms = {
     apiBaseUrl: async () => API,
     focusScan: async () => { window.dispatchEvent(new Event('fm:scan-focus')); return true; },
-    printLabels: async ({ items, profile }) => print('FM Luxe QR labels', `<h1>FM LUXE · QR inventory labels</h1><p>${profile}</p><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px">${items.map(x => `<article style="border:1px solid #aaa;padding:14px"><b>${x.brand} ${x.model}</b><p>EUR ${x.size} · ${x.conditionGrade}</p><strong>PKR ${x.pricePkr.toLocaleString('en-PK')}</strong><p>UID ${x.itemUid}</p></article>`).join('')}</div>`),
+    printLabels: async ({ items, profile }) => {
+      if (!items.length) throw new Error('Select at least one inventory item to print.');
+      const popup = openPrintPopup(760, 720);
+      if (!popup) return { accepted: true, mode: 'preview', warning: 'Allow pop-ups to open the print preview.' };
+      const size = profile === '40 x 25 mm' ? { width: 40, height: 25 } : { width: 50, height: 30 };
+      const qrMm = size.height === 25 ? 16 : 21;
+      const labels = await Promise.all(items.map(async item => {
+        const qr = await QRCode.toDataURL(item.itemUid, { errorCorrectionLevel: 'H', margin: 0, width: 256 });
+        return `<article class="label"><header><b>FM LUXE</b><small>${escapeHtml(item.brand)} ${escapeHtml(item.model)}</small></header><main><img src="${qr}" alt="UID QR"/><div><strong>${escapeHtml(item.itemUid)}</strong><span>EUR ${escapeHtml(item.size)} · Grade ${escapeHtml(item.conditionGrade)}</span><b>PKR ${item.pricePkr.toLocaleString('en-PK')}</b></div></main></article>`;
+      }));
+      const css = `*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Arial,sans-serif;color:#111}.label{width:${size.width}mm;height:${size.height}mm;padding:1.4mm 1.8mm;overflow:hidden;page-break-after:always;border:0.2mm dashed #ccc}.label:last-child{page-break-after:auto}header{height:5.2mm;display:flex;align-items:center;justify-content:space-between;gap:2mm;border-bottom:.25mm solid #aaa}header>b{font-size:8pt;letter-spacing:.7pt}header>small{max-width:64%;overflow:hidden;font-size:5.5pt;white-space:nowrap;text-overflow:ellipsis}main{height:calc(100% - 5.2mm);display:flex;align-items:center;gap:2mm;padding-top:.8mm}main img{width:${qrMm}mm;height:${qrMm}mm;object-fit:contain;image-rendering:pixelated}main div{min-width:0;display:grid;gap:1mm}main strong{font-size:7pt;overflow-wrap:anywhere}main span{font-size:6pt}main b{font-size:8pt}@media print{.label{border:none}}`;
+      return writeAndPrint(popup, 'FM Luxe QR labels', labels.join(''), `@page{size:${size.width}mm ${size.height}mm;margin:0}`, css);
+    },
     printReceipt: async receipt => print('FM Luxe receipt', '<h1>FM LUXE</h1>' + ('kind' in receipt
       ? `<p>Online order #${receipt.order.orderNo}</p><table>${receipt.order.items.map(x => `<tr><td>${x.brand} ${x.model} · EUR ${x.size}</td><td>PKR ${x.pricePkr.toLocaleString('en-PK')}</td></tr>`).join('')}</table><h2>Total PKR ${receipt.order.totalPkr.toLocaleString('en-PK')}</h2>`
       : `<p>Receipt ${receipt.receiptNumber}</p><table>${receipt.lines.map(x => `<tr><td>${x.name} · ${x.itemUid}</td><td>${x.quantity} × PKR ${x.unitPricePkr.toLocaleString('en-PK')}</td></tr>`).join('')}</table><h2>Total PKR ${receipt.totalPkr.toLocaleString('en-PK')}</h2>`)),
@@ -67,7 +89,7 @@ export function installAdminBridge() {
     listOnlineOrders: async () => api<OnlineOrderSummary[]>('/api/admin/orders'),
     updateOnlineOrder: async (orderNo: string, value: { status?: OnlineOrderStatus; action?: 'CONFIRM_PAYMENT'; trackingNote?: string }) => api<{ orderNo: string; status?: OnlineOrderStatus; paymentStatus?: string }>(`/api/admin/orders/${encodeURIComponent(orderNo)}/status`, json('PATCH', value)),
     openCustomerWhatsApp: async (phone, message) => { const digits = phone.replace(/\D/g, ''); if (!/^92\d{10}$/.test(digits)) throw new Error('This order does not have a valid Pakistani WhatsApp number.'); window.open(`https://wa.me/${digits}?text=${encodeURIComponent(message.slice(0, 4000))}`, '_blank', 'noopener,noreferrer'); return { opened: true }; },
-    listPurchases: async () => api<PurchaseRecord[]>('/api/purchases'),
+    listPurchases: async () => api<PurchaseRecord[]>('/api/purchase-history/legacy'),
     listPurchaseVouchers: async () => api<PurchaseVoucher[]>('/api/admin/purchases'),
     getPurchaseVoucher: async no => api<PurchaseVoucher>(`/api/admin/purchases/${encodeURIComponent(no)}`),
     printPurchaseVoucher: async (no, format = 'A4') => { const v = await api<PurchaseVoucher>(`/api/admin/purchases/${encodeURIComponent(no)}`); return print(`Purchase voucher ${no}`, `<h1>FM LUXE · PURCHASE VOUCHER</h1><p>${v.purchase_no} · ${v.created_at}</p><p>Supplier: ${v.supplier_name}</p><table><thead><tr><th>UID</th><th>Brand / model</th><th>Size</th><th>Cost</th></tr></thead><tbody>${v.items.map(x => `<tr><td>${x.uid}</td><td>${x.brand} ${x.model}</td><td>${x.eur_size}</td><td>PKR ${Number(x.cost_pkr).toLocaleString('en-PK')}</td></tr>`).join('')}</tbody></table><h2>Total PKR ${Number(v.total_cost_pkr).toLocaleString('en-PK')}</h2>`, format === '80MM' ? '@page{size:80mm auto;margin:4mm}' : '@page{size:A4;margin:12mm}'); },
